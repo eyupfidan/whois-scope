@@ -11,8 +11,9 @@
     @endforeach
     <link rel="alternate" hreflang="x-default" href="{{ url('/en'.$localizedPage) }}" data-locale-alternate>
     <link rel="canonical" href="{{ url()->current() }}">
+    <link rel="icon" href="/favicon.ico" sizes="32x32">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/favicon.svg">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <script>window.apiConfig = @json(\App\Http\Support\PublicApiConfig::toArray());</script>
     @fonts
     <title>{{ config('app.name', 'WhoisScope') }}</title>
