@@ -40,7 +40,7 @@ class DnsRecordLookup
     {
         $records = [];
 
-        foreach (array_keys(UdpDnsResolver::TYPES) as $type) {
+        foreach (['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT', 'SOA', 'CAA'] as $type) {
             $records[$type] = [];
 
             // UDP can drop a packet; one retry keeps a lone loss from hiding a record set.

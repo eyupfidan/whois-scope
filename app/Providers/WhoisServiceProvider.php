@@ -56,6 +56,16 @@ class WhoisServiceProvider extends ServiceProvider
                 ->by($request->ip());
         });
 
+        RateLimiter::for('diagnostics', function (Request $request) {
+            return Limit::perMinute((int) config('whois.diagnostics_rate_limit', 24))
+                ->by($request->ip());
+        });
+
+        RateLimiter::for('lookalikes', function (Request $request) {
+            return Limit::perMinute((int) config('whois.lookalike_rate_limit', 3))
+                ->by($request->ip());
+        });
+
         RateLimiter::for('whois-bulk', function (Request $request) {
             return Limit::perMinute((int) config('whois.bulk_rate_limit', 10))
                 ->by($request->ip());

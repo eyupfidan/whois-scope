@@ -128,4 +128,26 @@ return [
 
     'dns_timeout' => (float) env('WHOIS_DNS_TIMEOUT', 2),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Live Diagnostics (SSL, HTTP, hosting, email, look-alikes)
+    |--------------------------------------------------------------------------
+    |
+    | SSL and HTTP checks connect to the domain itself; they only ever
+    | connect to public addresses (see PublicTargetResolver).
+    |
+    */
+
+    'diagnostics_timeout' => (float) env('WHOIS_DIAGNOSTICS_TIMEOUT', 6),
+
+    'diagnostics_cache_ttl' => (int) env('WHOIS_DIAGNOSTICS_CACHE_TTL', 300),
+
+    'diagnostics_rate_limit' => (int) env('WHOIS_DIAGNOSTICS_RATE_LIMIT', 24),
+
+    'lookalike_limit' => (int) env('WHOIS_LOOKALIKE_LIMIT', 80),
+
+    'lookalike_cache_ttl' => (int) env('WHOIS_LOOKALIKE_CACHE_TTL', 3600),
+
+    'lookalike_rate_limit' => (int) env('WHOIS_LOOKALIKE_RATE_LIMIT', 3),
+
 ];

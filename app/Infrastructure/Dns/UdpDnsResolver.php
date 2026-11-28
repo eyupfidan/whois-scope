@@ -18,6 +18,7 @@ class UdpDnsResolver
         'NS' => 2,
         'CNAME' => 5,
         'SOA' => 6,
+        'PTR' => 12,
         'MX' => 15,
         'TXT' => 16,
         'AAAA' => 28,
@@ -40,17 +41,28 @@ class UdpDnsResolver
         return $fallback;
     }
 
+    public const RCODE_NOERROR = 0;
+
+    public const RCODE_NXDOMAIN = 3;
+
     /**
      * @return list<array<string, mixed>>
      */
     public function query(string $name, string $type): array
     {
+        return $this->lookup($name, $type)['records'];
+    }
+
+    /**
+     * Same as query(), but also returns the response code so callers can
+     * tell "name does not exist" (NXDOMAIN) from "no records of this type".
+     *
+     * @return array{rcode: int, records: list<array<string, mixed>>}
+     */
+    public function lookup(string $name, string $type): array
+    {
         $typeCode = self::TYPES[$type] ?? throw new RuntimeException("Unsupported type {$type}");
-        $id = random_int(0, 0xFFFF);
-        // One question plus an EDNS0 OPT record advertising a 4096-byte UDP payload.
-        $packet = pack('nnnnnn', $id, 0x0100, 1, 0, 0, 1)
-            .$this->encodeName($name).pack('nn', $typeCode, 1)
-            ."\0".pack('nnNn', 41, 4096, 0, 0);
+        [$id, $packet] = $this->buildPacket($name, $typeCode);
 
         $response = $this->exchange('udp', $packet);
         $flags = unpack('n', substr($response, 2, 2))[1] ?? 0;
@@ -62,6 +74,85 @@ class UdpDnsResolver
         }
 
         return $this->parse($response, $id, $typeCode);
+    }
+
+    /**
+     * Sends many UDP queries at once and waits for all answers together,
+     * so a batch costs roughly one round trip instead of one per query.
+     * Queries that time out or fail come back as null.
+     *
+     * @param  array<string|int, array{0: string, 1: string}>  $queries  key => [name, type]
+     * @return array<string|int, array{rcode: int, records: list<array<string, mixed>>}|null>
+     */
+    public function lookupMany(array $queries): array
+    {
+        $results = array_fill_keys(array_keys($queries), null);
+        $pending = [];
+
+        foreach ($queries as $key => [$name, $type]) {
+            $typeCode = self::TYPES[$type] ?? throw new RuntimeException("Unsupported type {$type}");
+            [$id, $packet] = $this->buildPacket($name, $typeCode);
+            $socket = @stream_socket_client("udp://{$this->server}:53", $errno, $errstr, $this->timeout);
+
+            if (! $socket) {
+                continue;
+            }
+
+            stream_set_blocking($socket, false);
+            fwrite($socket, $packet);
+            $pending[(int) $socket] = ['key' => $key, 'socket' => $socket, 'id' => $id, 'type' => $typeCode];
+        }
+
+        $deadline = microtime(true) + $this->timeout;
+
+        while ($pending !== [] && ($remaining = $deadline - microtime(true)) > 0) {
+            $read = array_column($pending, 'socket');
+            $write = $except = null;
+
+            if (@stream_select($read, $write, $except, (int) $remaining, (int) (fmod($remaining, 1) * 1_000_000)) < 1) {
+                break;
+            }
+
+            foreach ($read as $socket) {
+                $entry = $pending[(int) $socket];
+                $response = fread($socket, 65535);
+
+                try {
+                    if (is_string($response) && $response !== '') {
+                        $flags = unpack('n', substr($response, 2, 2))[1] ?? 0;
+
+                        // Truncated answers (e.g. many TXT records) are re-asked over TCP.
+                        $results[$entry['key']] = ($flags & 0x0200)
+                            ? $this->lookup(...$queries[$entry['key']])
+                            : $this->parse($response, $entry['id'], $entry['type']);
+                    }
+                } catch (\Throwable) {
+                    // Leave as null; the caller treats it as unknown.
+                }
+
+                fclose($socket);
+                unset($pending[(int) $socket]);
+            }
+        }
+
+        foreach ($pending as $entry) {
+            fclose($entry['socket']);
+        }
+
+        return $results;
+    }
+
+    /**
+     * @return array{0: int, 1: string}
+     */
+    private function buildPacket(string $name, int $typeCode): array
+    {
+        $id = random_int(0, 0xFFFF);
+
+        // One question plus an EDNS0 OPT record advertising a 4096-byte UDP payload.
+        return [$id, pack('nnnnnn', $id, 0x0100, 1, 0, 0, 1)
+            .$this->encodeName($name).pack('nn', $typeCode, 1)
+            ."\0".pack('nnNn', 41, 4096, 0, 0)];
     }
 
     private function exchange(string $transport, string $packet): string
@@ -109,7 +200,7 @@ class UdpDnsResolver
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return array{rcode: int, records: list<array<string, mixed>>}
      */
     private function parse(string $data, int $id, int $typeCode): array
     {
@@ -146,7 +237,7 @@ class UdpDnsResolver
             $records[] = ['ttl' => $meta['ttl']] + $this->decodeRdata($data, $rdataOffset, $meta['length'], $meta['type']);
         }
 
-        return $records;
+        return ['rcode' => $header['flags'] & 0x000F, 'records' => $records];
     }
 
     /**
@@ -163,6 +254,7 @@ class UdpDnsResolver
                 return ['value' => inet_ntop($rdata)];
             case 2:
             case 5:
+            case 12:
                 $o = $offset;
 
                 return ['value' => $this->readName($data, $o)];
