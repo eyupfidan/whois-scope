@@ -47,12 +47,12 @@ class WhoisServiceProvider extends ServiceProvider
     public function boot(): void
     {
         RateLimiter::for('whois', function (Request $request) {
-            return Limit::perMinute((int) config('whois.rate_limit', 60))
+            return Limit::perMinute((int) config('whois.rate_limit', 20))
                 ->by($request->ip());
         });
 
         RateLimiter::for('dns', function (Request $request) {
-            return Limit::perMinute((int) config('whois.dns_rate_limit', 60))
+            return Limit::perMinute((int) config('whois.dns_rate_limit', 20))
                 ->by($request->ip());
         });
 
@@ -67,7 +67,7 @@ class WhoisServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('whois-bulk', function (Request $request) {
-            return Limit::perMinute((int) config('whois.bulk_rate_limit', 10))
+            return Limit::perMinute((int) config('whois.bulk_rate_limit', 3))
                 ->by($request->ip());
         });
     }

@@ -54,7 +54,7 @@ class WhoisController extends Controller
     {
         $allowed = RateLimiter::attempt(
             'whois-refresh:'.$request->ip(),
-            (int) config('whois.refresh_rate_limit', 10),
+            (int) config('whois.refresh_rate_limit', 5),
             fn (): bool => true,
         );
 

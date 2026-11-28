@@ -89,7 +89,7 @@ return [
     |
     */
 
-    'bulk_limit' => (int) env('WHOIS_BULK_LIMIT', 50),
+    'bulk_limit' => (int) env('WHOIS_BULK_LIMIT', 25),
 
     /*
     |--------------------------------------------------------------------------
@@ -107,13 +107,13 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'rate_limit' => (int) env('WHOIS_RATE_LIMIT', 60),
+    'rate_limit' => (int) env('WHOIS_RATE_LIMIT', 20),
 
-    'bulk_rate_limit' => (int) env('WHOIS_BULK_RATE_LIMIT', 10),
+    'bulk_rate_limit' => (int) env('WHOIS_BULK_RATE_LIMIT', 3),
 
-    'refresh_rate_limit' => (int) env('WHOIS_REFRESH_RATE_LIMIT', 10),
+    'refresh_rate_limit' => (int) env('WHOIS_REFRESH_RATE_LIMIT', 5),
 
-    'dns_rate_limit' => (int) env('WHOIS_DNS_RATE_LIMIT', 60),
+    'dns_rate_limit' => (int) env('WHOIS_DNS_RATE_LIMIT', 20),
 
     /*
     |--------------------------------------------------------------------------
