@@ -72,3 +72,8 @@ export function bulkLookup(domains, format = 'summary') {
         body: JSON.stringify({ domains, format }),
     });
 }
+
+/** Live checks: 'ssl' | 'http' | 'hosting' | 'email' | 'lookalikes'. */
+export function runCheck(kind, domain) {
+    return request(`${API_BASE}/${kind}/${encodeURIComponent(normalizeDomainInput(domain))}`);
+}

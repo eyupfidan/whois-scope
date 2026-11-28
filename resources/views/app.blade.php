@@ -13,6 +13,7 @@
     <link rel="canonical" href="{{ url()->current() }}">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/favicon.svg">
+    <script>window.apiConfig = @json(\App\Http\Support\PublicApiConfig::toArray());</script>
     @fonts
     <title>{{ config('app.name', 'WhoisScope') }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])

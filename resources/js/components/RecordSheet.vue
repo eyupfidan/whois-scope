@@ -6,6 +6,11 @@ import LifecycleBar from './LifecycleBar.vue';
 import StatusCodes from './StatusCodes.vue';
 import DnsRecords from './DnsRecords.vue';
 import TldAlternatives from './TldAlternatives.vue';
+import SslPanel from './SslPanel.vue';
+import HttpPanel from './HttpPanel.vue';
+import HostingPanel from './HostingPanel.vue';
+import EmailPanel from './EmailPanel.vue';
+import LookalikesPanel from './LookalikesPanel.vue';
 import { useI18n } from '../i18n';
 import { useToast } from '../composables/useToast';
 import { downloadJson, downloadExpiryReminder } from '../utils/download';
@@ -64,7 +69,7 @@ const registrarRows = computed(() => [
 // Section numbers depend on which sections are shown, so derive them once per record.
 const sectionNumbers = computed(() => {
     const keys = [
-        ...(isRegistered.value ? ['lifecycle', 'registrar', 'status', 'nameservers', 'dns'] : []),
+        ...(isRegistered.value ? ['lifecycle', 'registrar', 'status', 'nameservers', 'ssl', 'http', 'hosting', 'email', 'dns', 'lookalikes'] : []),
         'alternatives',
         ...(props.data.raw ? ['raw'] : []),
     ];
@@ -190,8 +195,28 @@ function addReminder() {
                     <p v-else class="text-muted">{{ t('result.noNameservers') }}</p>
                 </SheetSection>
 
+                <SheetSection :index="sectionNumbers.ssl" icon="lock" tint="bg-ok-tint text-ok-text" :title="t('result.sections.ssl')">
+                    <SslPanel :domain="data.domain" />
+                </SheetSection>
+
+                <SheetSection :index="sectionNumbers.http" icon="zap" tint="bg-action-tint text-action-text" :title="t('result.sections.http')">
+                    <HttpPanel :domain="data.domain" />
+                </SheetSection>
+
+                <SheetSection :index="sectionNumbers.hosting" icon="server" tint="bg-violet-tint text-violet-text" :title="t('result.sections.hosting')">
+                    <HostingPanel :domain="data.domain" />
+                </SheetSection>
+
+                <SheetSection :index="sectionNumbers.email" icon="mail" tint="bg-blue-tint text-blue-text" :title="t('result.sections.email')">
+                    <EmailPanel :domain="data.domain" />
+                </SheetSection>
+
                 <SheetSection :index="sectionNumbers.dns" icon="globe" tint="bg-blue-tint text-blue-text" :title="t('result.sections.dns')" class="lg:col-span-2">
                     <DnsRecords :domain="data.domain" />
+                </SheetSection>
+
+                <SheetSection :index="sectionNumbers.lookalikes" icon="shield" tint="bg-bad-tint text-bad-text" :title="t('result.sections.lookalikes')" class="lg:col-span-2">
+                    <LookalikesPanel :domain="data.domain" @lookup="emit('lookup', $event)" />
                 </SheetSection>
             </template>
 

@@ -5,6 +5,7 @@ import AppIcon from '../components/AppIcon.vue';
 import DomainLookupTab from '../components/DomainLookupTab.vue';
 import BulkLookupTab from '../components/BulkLookupTab.vue';
 import { useI18n } from '../i18n';
+import { apiConfig } from '../apiConfig';
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -43,6 +44,8 @@ const features = [
     { key: 'rdap', icon: 'layers', tint: 'bg-action-tint text-action-text' },
     { key: 'tld', icon: 'globe', tint: 'bg-violet-tint text-violet-text' },
     { key: 'dns', icon: 'server', tint: 'bg-ok-tint text-ok-text' },
+    { key: 'checks', icon: 'shield', tint: 'bg-ok-tint text-ok-text' },
+    { key: 'lookalikes', icon: 'alert', tint: 'bg-bad-tint text-bad-text' },
     { key: 'api', icon: 'code', tint: 'bg-blue-tint text-blue-text' },
 ];
 </script>
@@ -147,7 +150,7 @@ const features = [
             <section class="mx-auto max-w-6xl px-4 sm:px-5 pt-8">
                 <h2 v-reveal class="text-center font-display text-3xl sm:text-[2.75rem] font-extrabold leading-tight">{{ t('features.title') }}</h2>
                 <p v-reveal="1" class="mx-auto mt-3 max-w-xl text-center text-lg text-muted">{{ t('features.subtitle') }}</p>
-                <ul class="mt-10 grid gap-4 sm:grid-cols-2">
+                <ul class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     <li
                         v-for="(feature, i) in features"
                         :key="feature.key"
@@ -158,7 +161,7 @@ const features = [
                             <AppIcon :name="feature.icon" :size="22" :stroke="2" />
                         </span>
                         <h3 class="mt-5 font-display text-xl font-bold">{{ t(`features.items.${feature.key}.title`) }}</h3>
-                        <p class="mt-2 text-muted leading-relaxed">{{ t(`features.items.${feature.key}.text`) }}</p>
+                        <p class="mt-2 text-muted leading-relaxed">{{ t(`features.items.${feature.key}.text`, { max: apiConfig.bulkLimit }) }}</p>
                     </li>
                 </ul>
             </section>

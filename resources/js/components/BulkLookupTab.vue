@@ -10,12 +10,13 @@ import { useApiError } from '../composables/useApiError';
 import { downloadBulkResultsCsv, statusLabelForItem } from '../utils/exportBulkCsv';
 import { downloadJson } from '../utils/download';
 import { formatDate, daysBetween } from '../utils/dates';
+import { apiConfig } from '../apiConfig';
 
 const { t, locale } = useI18n();
 const toast = useToast();
 const { resolve, resolveCode } = useApiError();
 
-const LIMIT = 50;
+const LIMIT = apiConfig.bulkLimit;
 const input = ref('');
 const format = ref('summary');
 const loading = ref(false);
@@ -133,7 +134,7 @@ async function submit() {
                 spellcheck="false"
                 dir="ltr"
             />
-            <p class="mt-2 text-sm text-subtle">{{ t('bulk.hint') }}</p>
+            <p class="mt-2 text-sm text-subtle">{{ t('bulk.hint', { max: LIMIT }) }}</p>
 
             <div class="mt-5 flex flex-wrap items-center justify-between gap-4">
                 <fieldset class="inline-flex gap-1 rounded-2xl bg-fill p-1">
