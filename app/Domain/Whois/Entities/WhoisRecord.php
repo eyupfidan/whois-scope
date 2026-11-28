@@ -7,6 +7,10 @@ use App\Domain\Whois\ValueObjects\DomainRegistrationStatus;
 
 final readonly class WhoisRecord
 {
+    public const SOURCE_WHOIS = 'whois';
+
+    public const SOURCE_RDAP = 'rdap';
+
     /**
      * @param  list<string>  $nameServers
      * @param  list<string>  $states
@@ -24,6 +28,12 @@ final readonly class WhoisRecord
         public array $states,
         public ?string $dnssec,
         public string $raw,
+        public string $source = self::SOURCE_WHOIS,
+        public ?string $registrarIanaId = null,
+        public ?string $abuseEmail = null,
+        public ?string $abusePhone = null,
+        public ?string $registrarUrl = null,
+        public ?string $fetchedAt = null,
     ) {}
 
     public function isRegistered(): bool
@@ -38,20 +48,10 @@ final readonly class WhoisRecord
 
     public function withRegistrationStatus(DomainRegistrationStatus $registrationStatus): self
     {
-        return new self(
-            domain: $this->domain,
-            registrationStatus: $registrationStatus,
-            whoisServer: $this->whoisServer,
-            registrar: $this->registrar,
-            owner: $this->owner,
-            createdAt: $this->createdAt,
-            updatedAt: $this->updatedAt,
-            expiresAt: $this->expiresAt,
-            nameServers: $this->nameServers,
-            states: $this->states,
-            dnssec: $this->dnssec,
-            raw: $this->raw,
-        );
+        return self::fromCacheArray([
+            ...$this->toCacheArray(),
+            'registration_status' => $registrationStatus->value,
+        ]);
     }
 
     /**
@@ -77,8 +77,13 @@ final readonly class WhoisRecord
         return [
             'domain' => $this->domain->toString(),
             'registration_status' => $this->registrationStatus->value,
+            'source' => $this->source,
             'whois_server' => $this->whoisServer,
             'registrar' => $this->registrar,
+            'registrar_iana_id' => $this->registrarIanaId,
+            'registrar_url' => $this->registrarUrl,
+            'abuse_email' => $this->abuseEmail,
+            'abuse_phone' => $this->abusePhone,
             'owner' => $this->owner,
             'created_at' => $this->createdAt,
             'updated_at' => $this->updatedAt,
@@ -86,6 +91,7 @@ final readonly class WhoisRecord
             'name_servers' => $this->nameServers,
             'states' => $this->states,
             'dnssec' => $this->dnssec,
+            'fetched_at' => $this->fetchedAt,
             'raw' => $this->raw,
         ];
     }
@@ -95,20 +101,7 @@ final readonly class WhoisRecord
      */
     public function toCacheArray(): array
     {
-        return [
-            'domain' => $this->domain->toString(),
-            'registration_status' => $this->registrationStatus->value,
-            'whois_server' => $this->whoisServer,
-            'registrar' => $this->registrar,
-            'owner' => $this->owner,
-            'created_at' => $this->createdAt,
-            'updated_at' => $this->updatedAt,
-            'expires_at' => $this->expiresAt,
-            'name_servers' => $this->nameServers,
-            'states' => $this->states,
-            'dnssec' => $this->dnssec,
-            'raw' => $this->raw,
-        ];
+        return $this->toFull();
     }
 
     /**
@@ -131,6 +124,12 @@ final readonly class WhoisRecord
             states: array_values($data['states'] ?? []),
             dnssec: $data['dnssec'] ?? null,
             raw: (string) ($data['raw'] ?? ''),
+            source: (string) ($data['source'] ?? self::SOURCE_WHOIS),
+            registrarIanaId: $data['registrar_iana_id'] ?? null,
+            abuseEmail: $data['abuse_email'] ?? null,
+            abusePhone: $data['abuse_phone'] ?? null,
+            registrarUrl: $data['registrar_url'] ?? null,
+            fetchedAt: $data['fetched_at'] ?? null,
         );
     }
 }

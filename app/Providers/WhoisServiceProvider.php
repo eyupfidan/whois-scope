@@ -5,7 +5,10 @@ namespace App\Providers;
 use App\Domain\Whois\Repositories\WhoisRepositoryInterface;
 use App\Domain\Whois\Services\RegistrationStatusDetector;
 use App\Infrastructure\Whois\CachedWhoisRepository;
+use App\Infrastructure\Whois\FastSocketLoader;
 use App\Infrastructure\Whois\PhpWhoisRepository;
+use App\Infrastructure\Whois\RdapClient;
+use App\Infrastructure\Whois\ResilientWhoisRepository;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -15,14 +18,24 @@ class WhoisServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->singleton(FastSocketLoader::class, fn () => new FastSocketLoader(
+            connectTimeout: (int) config('whois.connect_timeout', 3),
+            readTimeout: (int) config('whois.timeout', 8),
+        ));
+
         $this->app->singleton(PhpWhoisRepository::class);
 
-        $this->app->singleton(WhoisRepositoryInterface::class, function ($app) {
+        $this->app->singleton(CachedWhoisRepository::class, function ($app) {
             return new CachedWhoisRepository(
-                $app->make(PhpWhoisRepository::class),
+                new ResilientWhoisRepository(
+                    $app->make(PhpWhoisRepository::class),
+                    $app->make(RdapClient::class),
+                ),
                 $app->make(RegistrationStatusDetector::class),
             );
         });
+
+        $this->app->singleton(WhoisRepositoryInterface::class, fn ($app) => $app->make(CachedWhoisRepository::class));
     }
 
     public function boot(): void

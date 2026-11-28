@@ -111,4 +111,6 @@ return [
 
     'bulk_rate_limit' => (int) env('WHOIS_BULK_RATE_LIMIT', 10),
 
+    'refresh_rate_limit' => (int) env('WHOIS_REFRESH_RATE_LIMIT', 10),
+
 ];

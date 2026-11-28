@@ -20,7 +20,13 @@ class LookupWhoisRequest extends FormRequest
     {
         return [
             'format' => ['sometimes', 'string', Rule::enum(LookupFormat::class)],
+            'refresh' => ['sometimes', 'boolean'],
         ];
+    }
+
+    public function wantsFresh(): bool
+    {
+        return $this->boolean('refresh');
     }
 
     public function lookupFormat(): LookupFormat

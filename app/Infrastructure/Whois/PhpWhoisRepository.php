@@ -3,9 +3,11 @@
 namespace App\Infrastructure\Whois;
 
 use App\Domain\Whois\Entities\WhoisRecord;
+use App\Domain\Whois\Exceptions\NoWhoisServerException;
 use App\Domain\Whois\Exceptions\WhoisLookupException;
 use App\Domain\Whois\Exceptions\WhoisParseException;
 use App\Domain\Whois\Repositories\WhoisRepositoryInterface;
+use App\Domain\Whois\Services\RawWhoisDetailsExtractor;
 use App\Domain\Whois\Services\RegistrationStatusDetector;
 use App\Domain\Whois\ValueObjects\DomainName;
 use Carbon\Carbon;
@@ -21,14 +23,16 @@ class PhpWhoisRepository implements WhoisRepositoryInterface
 {
     private Whois $whois;
 
+    /** @var array<string, true> */
+    private array $discoveredZones = [];
+
     public function __construct(
         private readonly RegistrationStatusDetector $registrationStatusDetector,
+        private readonly RawWhoisDetailsExtractor $detailsExtractor,
+        private readonly IanaBootstrap $ianaBootstrap,
+        FastSocketLoader $loader,
     ) {
-        $this->whois = self::withoutDeprecations(function (): Whois {
-            $loader = new FastSocketLoader(
-                connectTimeout: (int) config('whois.connect_timeout', 3),
-                readTimeout: (int) config('whois.timeout', 8),
-            );
+        $this->whois = self::withoutDeprecations(function () use ($loader): Whois {
             $whois = Factory::get()->createWhois($loader);
             $this->registerCustomServersOn($whois);
 
@@ -36,7 +40,7 @@ class PhpWhoisRepository implements WhoisRepositoryInterface
         });
     }
 
-    public function lookup(DomainName $domain): WhoisRecord
+    public function lookup(DomainName $domain, bool $fresh = false): WhoisRecord
     {
         $domainValue = $domain->toString();
 
@@ -45,13 +49,15 @@ class PhpWhoisRepository implements WhoisRepositoryInterface
                 $tldModule = $this->whois->getTldModule();
                 [$response, $info] = $tldModule->loadDomainData(
                     $domainValue,
-                    $tldModule->matchServers($domainValue),
+                    $this->serversFor($domain),
                 );
 
                 $raw = $response?->text ?? '';
 
                 return $this->mapRecord($domain, $raw, $info);
             });
+        } catch (WhoisLookupException $exception) {
+            throw $exception;
         } catch (ConnectionException|ServerMismatchException|WhoisException $exception) {
             throw new WhoisLookupException($domainValue, $exception);
         } catch (\Throwable $exception) {
@@ -87,6 +93,46 @@ class PhpWhoisRepository implements WhoisRepositoryInterface
         } finally {
             error_reporting($previousReporting);
         }
+    }
+
+    /**
+     * Servers from the bundled list, or — for TLDs it does not know — the
+     * server IANA's root zone database refers to.
+     *
+     * @return list<TldServer>
+     *
+     * @throws NoWhoisServerException
+     */
+    private function serversFor(DomainName $domain): array
+    {
+        $tldModule = $this->whois->getTldModule();
+        $servers = $tldModule->matchServers($domain->toString(), true);
+
+        if ($servers !== []) {
+            return $servers;
+        }
+
+        $parts = explode('.', $domain->toString());
+        $tld = (string) end($parts);
+
+        if (! isset($this->discoveredZones[$tld])) {
+            $host = $this->ianaBootstrap->whoisServerFor($tld);
+
+            if ($host === null) {
+                throw new NoWhoisServerException($domain->toString());
+            }
+
+            $tldModule->addServers([TldServer::fromData(['zone' => '.'.$tld, 'host' => $host])]);
+            $this->discoveredZones[$tld] = true;
+        }
+
+        $servers = $tldModule->matchServers($domain->toString(), true);
+
+        if ($servers === []) {
+            throw new NoWhoisServerException($domain->toString());
+        }
+
+        return $servers;
     }
 
     private function registerCustomServersOn(Whois $whois): void
@@ -170,6 +216,8 @@ class PhpWhoisRepository implements WhoisRepositoryInterface
             states: $states,
         );
 
+        $details = $this->detailsExtractor->extract($raw);
+
         return new WhoisRecord(
             domain: $domain,
             registrationStatus: $registrationStatus,
@@ -183,6 +231,12 @@ class PhpWhoisRepository implements WhoisRepositoryInterface
             states: $states,
             dnssec: $dnssec,
             raw: $raw,
+            source: WhoisRecord::SOURCE_WHOIS,
+            registrarIanaId: $details['registrar_iana_id'],
+            abuseEmail: $details['abuse_email'],
+            abusePhone: $details['abuse_phone'],
+            registrarUrl: $details['registrar_url'],
+            fetchedAt: Carbon::now()->toIso8601String(),
         );
     }
 

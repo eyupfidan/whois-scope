@@ -13,7 +13,10 @@ use App\Http\Requests\Api\V1\LookupWhoisRequest;
 use App\Http\Resources\WhoisFullResource;
 use App\Http\Resources\WhoisSummaryResource;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\RateLimiter;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 
 class WhoisController extends Controller
 {
@@ -24,7 +27,8 @@ class WhoisController extends Controller
 
     public function single(LookupWhoisRequest $request, string $domain): JsonResource
     {
-        $record = $this->lookupWhoisUseCase->execute($domain);
+        $fresh = $request->wantsFresh() && $this->allowRefresh($request);
+        $record = $this->lookupWhoisUseCase->execute($domain, $fresh);
 
         return $this->resourceFor($record, $request->lookupFormat());
     }
@@ -41,6 +45,24 @@ class WhoisController extends Controller
                 $results,
             ),
         ]);
+    }
+
+    /**
+     * Cache-bypassing lookups hit registries directly, so they get a tighter budget.
+     */
+    private function allowRefresh(Request $request): bool
+    {
+        $allowed = RateLimiter::attempt(
+            'whois-refresh:'.$request->ip(),
+            (int) config('whois.refresh_rate_limit', 10),
+            fn (): bool => true,
+        );
+
+        if ($allowed === false) {
+            throw new TooManyRequestsHttpException;
+        }
+
+        return true;
     }
 
     private function resourceFor(WhoisRecord $record, LookupFormat $format): JsonResource

@@ -13,10 +13,10 @@ class LookupWhoisUseCase
         private readonly DomainNameParser $domainNameParser,
     ) {}
 
-    public function execute(string $domainInput): WhoisRecord
+    public function execute(string $domainInput, bool $fresh = false): WhoisRecord
     {
         $domain = $this->domainNameParser->parse($domainInput);
 
-        return $this->repository->lookup($domain);
+        return $this->repository->lookup($domain, $fresh);
     }
 }

@@ -4,6 +4,7 @@ namespace App\Application\Whois\Services;
 
 use App\Application\Whois\DTOs\BulkWhoisItemResult;
 use App\Domain\Whois\Exceptions\InvalidDomainException;
+use App\Domain\Whois\Exceptions\UnsupportedTldException;
 use App\Domain\Whois\Exceptions\UserFacingException;
 use App\Domain\Whois\Exceptions\WhoisLookupException;
 use App\Domain\Whois\Exceptions\WhoisParseException;
@@ -30,7 +31,7 @@ class DomainWhoisLookupService
                 success: true,
                 record: $record,
             );
-        } catch (InvalidDomainException|WhoisLookupException|WhoisParseException $exception) {
+        } catch (InvalidDomainException|UnsupportedTldException|WhoisLookupException|WhoisParseException $exception) {
             return $this->failureResult($domainInput, $exception);
         } catch (Throwable $exception) {
             Log::error($exception->getMessage(), [

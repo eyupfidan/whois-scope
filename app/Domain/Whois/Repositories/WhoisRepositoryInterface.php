@@ -7,5 +7,8 @@ use App\Domain\Whois\ValueObjects\DomainName;
 
 interface WhoisRepositoryInterface
 {
-    public function lookup(DomainName $domain): WhoisRecord;
+    /**
+     * @param  bool  $fresh  Skip any cached copy and query the registry again.
+     */
+    public function lookup(DomainName $domain, bool $fresh = false): WhoisRecord;
 }

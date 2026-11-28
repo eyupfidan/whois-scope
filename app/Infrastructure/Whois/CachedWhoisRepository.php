@@ -14,17 +14,17 @@ class CachedWhoisRepository implements WhoisRepositoryInterface
     private const CACHE_KEY_VERSION = 'v2';
 
     public function __construct(
-        private readonly PhpWhoisRepository $repository,
+        private readonly WhoisRepositoryInterface $repository,
         private readonly RegistrationStatusDetector $registrationStatusDetector,
     ) {}
 
-    public function lookup(DomainName $domain): WhoisRecord
+    public function lookup(DomainName $domain, bool $fresh = false): WhoisRecord
     {
         if (! config('whois.cache_enabled', true)) {
             return $this->repository->lookup($domain);
         }
 
-        $cached = $this->findCached($domain);
+        $cached = $fresh ? null : $this->findCached($domain);
 
         if ($cached !== null) {
             return $cached;

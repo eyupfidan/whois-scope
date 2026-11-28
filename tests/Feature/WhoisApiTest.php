@@ -114,6 +114,37 @@ class WhoisApiTest extends TestCase
             ->assertJsonPath('message', 'The domain name you entered is not valid. Please check the format and try again.');
     }
 
+    public function test_refresh_bypasses_cache(): void
+    {
+        $this->mock(WhoisRepositoryInterface::class, function ($mock): void {
+            $mock->shouldReceive('lookup')
+                ->once()
+                ->withArgs(fn (DomainName $domain, bool $fresh) => $fresh === true)
+                ->andReturn($this->sampleRecord());
+        });
+
+        $this->getJson('/api/v1/whois/example.com?refresh=1')->assertOk();
+    }
+
+    public function test_full_format_exposes_source_and_registrar_details(): void
+    {
+        $this->mock(WhoisRepositoryInterface::class, function ($mock): void {
+            $mock->shouldReceive('lookup')->once()->andReturn($this->sampleRecord());
+        });
+
+        $this->getJson('/api/v1/whois/example.com?format=full')
+            ->assertOk()
+            ->assertJsonPath('data.source', 'whois')
+            ->assertJsonPath('data.registrar_iana_id', null);
+    }
+
+    public function test_shareable_lookup_page_is_served(): void
+    {
+        $this->withoutVite();
+
+        $this->get('/tr/whois/example.com')->assertOk();
+    }
+
     private function sampleRecord(string $domain = 'example.com'): WhoisRecord
     {
         return new WhoisRecord(
