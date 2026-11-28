@@ -1,9 +1,12 @@
 <?php
 
+use App\Http\Controllers\Api\V1\ApiIndexController;
 use App\Http\Controllers\Api\V1\DiagnosticsController;
 use App\Http\Controllers\Api\V1\DnsController;
 use App\Http\Controllers\Api\V1\WhoisController;
 use Illuminate\Support\Facades\Route;
+
+Route::get('v1', ApiIndexController::class);
 
 Route::prefix('v1/whois')->group(function (): void {
     Route::post('bulk', [WhoisController::class, 'bulk'])

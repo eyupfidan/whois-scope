@@ -25,6 +25,10 @@ if [ -z "${APP_KEY:-}" ]; then
     php artisan key:generate --force --no-interaction
 fi
 
+if [ "${APP_ENV:-production}" = "production" ] && [ "${APP_DEBUG:-false}" = "true" ]; then
+    echo "WARNING: APP_DEBUG=true in production exposes stack traces and config. Set APP_DEBUG=false." >&2
+fi
+
 php artisan config:cache
 php artisan route:cache
 php artisan view:cache

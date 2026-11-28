@@ -29,8 +29,25 @@ class ApiErrorResponder
             return null;
         }
 
+        // Always a short JSON body for HTTP errors (404, 405, …), never a stack trace,
+        // even when APP_DEBUG is accidentally left on in production.
         if ($exception instanceof HttpException) {
-            return null;
+            $status = $exception->getStatusCode();
+
+            return response()->json([
+                'message' => match ($status) {
+                    404 => 'Not found. See /api/v1 for the list of endpoints.',
+                    405 => 'Method not allowed for this endpoint.',
+                    429 => 'Too many requests. Please wait a moment before trying again.',
+                    default => 'The request could not be completed.',
+                },
+                'code' => match ($status) {
+                    404 => 'not_found',
+                    405 => 'method_not_allowed',
+                    429 => 'rate_limited',
+                    default => 'http_error',
+                },
+            ], $status, $exception->getHeaders());
         }
 
         Log::error($exception->getMessage(), [
