@@ -113,4 +113,19 @@ return [
 
     'refresh_rate_limit' => (int) env('WHOIS_REFRESH_RATE_LIMIT', 10),
 
+    'dns_rate_limit' => (int) env('WHOIS_DNS_RATE_LIMIT', 60),
+
+    /*
+    |--------------------------------------------------------------------------
+    | DNS Records Cache (seconds)
+    |--------------------------------------------------------------------------
+    */
+
+    'dns_cache_ttl' => (int) env('WHOIS_DNS_CACHE_TTL', 300),
+
+    // Resolver used for the DNS records panel. Empty = first nameserver in /etc/resolv.conf.
+    'dns_resolver' => env('WHOIS_DNS_RESOLVER'),
+
+    'dns_timeout' => (float) env('WHOIS_DNS_TIMEOUT', 2),
+
 ];

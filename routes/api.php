@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\DnsController;
 use App\Http\Controllers\Api\V1\WhoisController;
 use Illuminate\Support\Facades\Route;
 
@@ -11,3 +12,7 @@ Route::prefix('v1/whois')->group(function (): void {
         ->middleware('throttle:whois')
         ->where('domain', '[^/]+(?:\.[^/]+)*');
 });
+
+Route::get('v1/dns/{domain}', [DnsController::class, 'show'])
+    ->middleware('throttle:dns')
+    ->where('domain', '[^/]+(?:\.[^/]+)*');

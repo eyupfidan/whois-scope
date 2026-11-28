@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Domain\Whois\Repositories\WhoisRepositoryInterface;
 use App\Domain\Whois\Services\RegistrationStatusDetector;
+use App\Infrastructure\Dns\UdpDnsResolver;
 use App\Infrastructure\Whois\CachedWhoisRepository;
 use App\Infrastructure\Whois\FastSocketLoader;
 use App\Infrastructure\Whois\PhpWhoisRepository;
@@ -21,6 +22,11 @@ class WhoisServiceProvider extends ServiceProvider
         $this->app->singleton(FastSocketLoader::class, fn () => new FastSocketLoader(
             connectTimeout: (int) config('whois.connect_timeout', 3),
             readTimeout: (int) config('whois.timeout', 8),
+        ));
+
+        $this->app->singleton(UdpDnsResolver::class, fn () => new UdpDnsResolver(
+            server: (string) (config('whois.dns_resolver') ?: UdpDnsResolver::systemServer()),
+            timeout: (float) config('whois.dns_timeout', 2),
         ));
 
         $this->app->singleton(PhpWhoisRepository::class);
@@ -42,6 +48,11 @@ class WhoisServiceProvider extends ServiceProvider
     {
         RateLimiter::for('whois', function (Request $request) {
             return Limit::perMinute((int) config('whois.rate_limit', 60))
+                ->by($request->ip());
+        });
+
+        RateLimiter::for('dns', function (Request $request) {
+            return Limit::perMinute((int) config('whois.dns_rate_limit', 60))
                 ->by($request->ip());
         });
 
