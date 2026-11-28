@@ -24,11 +24,16 @@ WhoisScope queries WHOIS servers directly, parses the response, and reports whet
 ## Features
 
 - Single and bulk lookups (up to 50 domains per request, processed concurrently)
-- `summary` and `full` response formats, including raw WHOIS output
-- Registration status detection: `registered`, `available`, `unknown`
+- RDAP fallback: TLDs with no WHOIS server, or an unreachable one, are answered over RDAP via the IANA bootstrap registry
+- TLDs missing from the bundled server list are resolved through IANA's root zone WHOIS (`whois.iana.org`) at query time
+- DNS records (A, AAAA, CNAME, MX, NS, TXT, SOA, CAA) with a timeout-bounded resolver
+- Registrar IANA ID and abuse contact, EPP status codes explained with links to ICANN
+- Domain age and expiry countdown, `.ics` expiry reminder, JSON/CSV export
+- Shareable result URLs (`/{locale}/whois/{domain}`) and cache refresh (`?refresh=1`)
+- Availability check of the same name across popular extensions
+- `summary` and `full` response formats, including the raw WHOIS/RDAP response
 - Response caching and per-IP rate limiting
-- Web interface in 7 languages with CSV export for bulk results
-- Built-in API reference at `/docs`
+- Web interface in 7 languages and a built-in API reference at `/docs`
 
 ## Quick start
 
@@ -65,6 +70,7 @@ Base URL: `/api/v1/whois`
 |--------|------|------------|-------------|
 | `GET` | `/{domain}` | 60/min | Look up one domain |
 | `POST` | `/bulk` | 10/min | Look up up to 50 domains |
+| `GET` | `/api/v1/dns/{domain}` | 60/min | DNS records for a domain |
 
 Both endpoints accept `format=summary` (default) or `format=full`.
 
