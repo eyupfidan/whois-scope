@@ -1,154 +1,100 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
-import { bulkLookup } from '../api/whois';
+import { ref, computed } from 'vue';
+import { RouterLink } from 'vue-router';
+import { bulkLookup, normalizeDomainInput } from '../api/whois';
 import WhoisResultCard from './WhoisResultCard.vue';
+import AppIcon from './AppIcon.vue';
 import { useI18n } from '../i18n';
 import { useToast } from '../composables/useToast';
 import { useApiError } from '../composables/useApiError';
 import { downloadBulkResultsCsv, statusLabelForItem } from '../utils/exportBulkCsv';
+import { downloadJson } from '../utils/download';
+import { formatDate, daysBetween } from '../utils/dates';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const toast = useToast();
 const { resolve, resolveCode } = useApiError();
 
+const LIMIT = 50;
 const input = ref('');
 const format = ref('summary');
 const loading = ref(false);
 const response = ref(null);
 const expanded = ref(new Set());
+const filter = ref('all');
 
-const domainCount = computed(() => {
-    return input.value
-        .split(/[\n,;]+/)
-        .map((d) => d.trim())
-        .filter(Boolean).length;
-});
+const domains = computed(() => [...new Set(
+    input.value
+        .split(/[\s,;]+/)
+        .map((d) => normalizeDomainInput(d))
+        .filter(Boolean),
+)]);
+
+const overLimit = computed(() => domains.value.length > LIMIT);
 
 const stats = computed(() => {
-    if (! response.value) {
-        return null;
-    }
-
-    const results = response.value.results;
+    const results = response.value?.results ?? [];
+    const count = (status) => results.filter((r) => r.status === status).length;
 
     return {
-        registered: results.filter((r) => r.status === 'registered').length,
-        available: results.filter((r) => r.status === 'available').length,
-        error: results.filter((r) => r.status === 'error').length,
-        total: results.length,
+        all: results.length,
+        registered: count('registered'),
+        available: count('available'),
+        unknown: count('unknown'),
+        error: count('error'),
     };
 });
 
-function parseDomains() {
-    return [...new Set(
-        input.value
-            .split(/[\n,;]+/)
-            .map((d) => d.trim())
-            .filter(Boolean),
-    )];
-}
+const visible = computed(() => {
+    const results = response.value?.results ?? [];
 
-function isOpen(domain) {
-    return expanded.value.has(domain);
-}
+    return filter.value === 'all' ? results : results.filter((r) => r.status === filter.value);
+});
 
 function toggle(domain) {
     const next = new Set(expanded.value);
-
-    if (next.has(domain)) {
-        next.delete(domain);
-    } else {
-        next.add(domain);
-    }
-
+    next.has(domain) ? next.delete(domain) : next.add(domain);
     expanded.value = next;
 }
 
 function expandAll() {
-    if (! response.value) {
-        return;
-    }
-
-    expanded.value = new Set(response.value.results.map((r) => r.domain));
+    expanded.value = new Set(visible.value.map((r) => r.domain));
 }
 
 function collapseAll() {
     expanded.value = new Set();
 }
 
-function statusLabel(status) {
-    return statusLabelForItem(status, t);
+function expiryTone(item) {
+    if (! item.data?.expires_at) return 'text-subtle';
+    const days = daysBetween(new Date().toISOString(), item.data.expires_at);
+    if (days < 0) return 'text-bad-text';
+    if (days <= 30) return 'text-action-text';
+    if (days <= 90) return 'text-warn-text';
+    return '';
 }
 
-function statusBadgeClass(status) {
-    return {
-        registered: 'bg-emerald-100 text-emerald-700',
-        available: 'bg-sky-100 text-sky-700',
-        unknown: 'bg-amber-100 text-amber-800',
-        error: 'bg-red-200 text-red-800',
-    }[status] ?? 'bg-slate-100 text-slate-700';
-}
-
-function rowClass(status) {
-    if (status === 'error') {
-        return 'bg-red-50/30';
-    }
-
-    if (status === 'available') {
-        return 'bg-sky-50/40';
-    }
-
-    return 'bg-white';
-}
-
-function previewText(item) {
-    if (item.status === 'error') {
-        return itemMessage(item);
-    }
-
-    if (item.status === 'available') {
-        return t('bulk.available');
-    }
-
-    const parts = [item.data?.registrar, item.data?.expires_at].filter(Boolean);
-
-    return parts.join(' · ') || '—';
-}
-
-function itemMessage(item) {
-    return resolveCode(item.code);
-}
-
-function downloadCsv() {
-    if (! response.value) {
-        return;
-    }
-
-    downloadBulkResultsCsv(response.value.results, t);
-}
-
-watch(response, (value) => {
-    if (! value?.results.length) {
-        expanded.value = new Set();
-
-        return;
-    }
-
-    expanded.value = new Set([value.results[0].domain]);
-});
+const statusTone = {
+    registered: 'bg-ok-tint text-ok-text',
+    available: 'bg-action-tint text-action-text',
+    unknown: 'bg-warn-tint text-warn-text',
+    error: 'bg-bad-tint text-bad-text',
+};
 
 async function submit() {
-    const domains = parseDomains();
-    if (domains.length === 0) {
+    const list = domains.value.slice(0, LIMIT);
+
+    if (list.length === 0) {
         return;
     }
 
     loading.value = true;
     response.value = null;
     expanded.value = new Set();
+    filter.value = 'all';
 
     try {
-        response.value = await bulkLookup(domains, format.value);
+        response.value = await bulkLookup(list, format.value);
 
         const failed = response.value.results.filter((r) => r.status === 'error').length;
 
@@ -166,139 +112,136 @@ async function submit() {
 </script>
 
 <template>
-    <div class="space-y-6">
-        <form class="space-y-4" @submit.prevent="submit">
-            <div>
-                <label for="domains" class="block text-sm font-medium text-slate-700 mb-1.5">
-                    {{ t('bulk.label') }}
-                    <span class="text-slate-400 font-normal">{{ t('bulk.hint') }}</span>
-                </label>
-                <textarea
-                    id="domains"
-                    v-model="input"
-                    rows="6"
-                    :placeholder="t('bulk.placeholder')"
-                    class="w-full rounded-lg border border-slate-300 px-4 py-3 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 outline-none transition font-mono text-sm"
-                    spellcheck="false"
-                    dir="ltr"
-                />
-                <p v-if="domainCount > 0" class="mt-1.5 text-xs text-slate-500">
-                    {{ t('bulk.count', { count: domainCount }) }}
-                </p>
-            </div>
-
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div class="flex items-center gap-4 text-sm">
-                    <span class="text-slate-600 font-medium">{{ t('domain.format') }}:</span>
-                    <label class="inline-flex items-center gap-2 cursor-pointer">
-                        <input v-model="format" type="radio" value="summary" class="text-sky-600 focus:ring-sky-500" />
-                        <span>{{ t('domain.summary') }}</span>
-                    </label>
-                    <label class="inline-flex items-center gap-2 cursor-pointer">
-                        <input v-model="format" type="radio" value="full" class="text-sky-600 focus:ring-sky-500" />
-                        <span>{{ t('domain.full') }}</span>
-                    </label>
-                </div>
-
-                <button
-                    type="submit"
-                    class="rounded-lg bg-sky-600 px-6 py-3 font-semibold text-white hover:bg-sky-700 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
-                    :disabled="loading || domainCount === 0"
+    <div>
+        <form @submit.prevent="submit">
+            <div class="flex items-center justify-between gap-4 mb-2">
+                <label for="domains" class="font-semibold">{{ t('bulk.label') }}</label>
+                <span
+                    :key="domains.length"
+                    class="pill animate-count-pop"
+                    :class="overLimit ? 'bg-bad-tint text-bad-text' : domains.length ? 'bg-action-tint text-action-text' : 'bg-fill text-muted'"
                 >
-                    {{ loading ? t('bulk.loading') : t('bulk.submit') }}
+                    {{ domains.length }} / {{ LIMIT }}
+                </span>
+            </div>
+            <textarea
+                id="domains"
+                v-model="input"
+                rows="6"
+                :placeholder="t('bulk.placeholder')"
+                class="field px-4 py-3 font-mono text-sm leading-6 resize-y"
+                spellcheck="false"
+                dir="ltr"
+            />
+            <p class="mt-2 text-sm text-subtle">{{ t('bulk.hint') }}</p>
+
+            <div class="mt-5 flex flex-wrap items-center justify-between gap-4">
+                <fieldset class="inline-flex gap-1 rounded-2xl bg-fill p-1">
+                    <legend class="sr-only">{{ t('domain.format') }}</legend>
+                    <label
+                        v-for="option in ['summary', 'full']"
+                        :key="option"
+                        class="cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200"
+                        :class="format === option ? 'bg-white text-ink shadow-[0_2px_0_var(--color-line-strong)] border border-line-strong' : 'text-muted hover:text-ink border border-transparent'"
+                    >
+                        <input v-model="format" type="radio" :value="option" class="sr-only" />
+                        {{ t(`domain.${option}`) }}
+                    </label>
+                </fieldset>
+
+                <button type="submit" class="key-dark" :disabled="loading || domains.length === 0">
+                    <span>{{ loading ? t('bulk.loading') : t('bulk.submit') }}</span>
+                    <span class="chip">
+                        <AppIcon :name="loading ? 'refresh' : 'arrowRight'" :size="20" :stroke="2.25" :class="{ 'animate-spin-slow': loading }" />
+                    </span>
                 </button>
             </div>
         </form>
 
-        <div v-if="response" class="space-y-3">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <p v-if="stats" class="text-sm text-slate-600">
-                    {{ t('bulk.successCount', stats) }}
-                </p>
-                <div class="flex flex-wrap gap-2 text-xs">
-                    <button
-                        type="button"
-                        class="rounded-md border border-slate-200 px-2.5 py-1 text-slate-600 hover:bg-slate-50 transition-colors"
-                        @click="downloadCsv"
-                    >
-                        {{ t('bulk.downloadCsv') }}
-                    </button>
-                    <button
-                        type="button"
-                        class="rounded-md border border-slate-200 px-2.5 py-1 text-slate-600 hover:bg-slate-50 transition-colors"
-                        @click="expandAll"
-                    >
-                        {{ t('bulk.expandAll') }}
-                    </button>
-                    <button
-                        type="button"
-                        class="rounded-md border border-slate-200 px-2.5 py-1 text-slate-600 hover:bg-slate-50 transition-colors"
-                        @click="collapseAll"
-                    >
-                        {{ t('bulk.collapseAll') }}
-                    </button>
-                </div>
-            </div>
-
-            <div class="rounded-xl border border-slate-200 divide-y divide-slate-200 overflow-hidden">
-                <div
-                    v-for="item in response.results"
-                    :key="item.domain"
-                    :class="rowClass(item.status)"
-                >
-                    <button
-                        type="button"
-                        class="w-full px-4 py-3 flex items-center gap-3 text-start hover:bg-slate-50/80 transition-colors"
-                        :aria-expanded="isOpen(item.domain)"
-                        @click="toggle(item.domain)"
-                    >
-                        <svg
-                            class="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200"
-                            :class="{ 'rotate-90': isOpen(item.domain) }"
-                            viewBox="0 0 20 20"
-                            fill="currentColor"
-                            aria-hidden="true"
-                        >
-                            <path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd" />
-                        </svg>
-
-                        <span class="font-semibold text-sm text-slate-800 shrink-0" dir="ltr">{{ item.domain }}</span>
-
-                        <span
-                            class="text-xs uppercase tracking-wide px-2 py-0.5 rounded-full shrink-0"
-                            :class="statusBadgeClass(item.status)"
-                        >
-                            {{ statusLabel(item.status) }}
-                        </span>
-
-                        <span
-                            v-if="! isOpen(item.domain)"
-                            class="text-xs text-slate-500 truncate min-w-0 flex-1"
-                            dir="ltr"
-                        >
-                            {{ previewText(item) }}
-                        </span>
-                    </button>
-
-                    <div
-                        v-show="isOpen(item.domain)"
-                        class="border-t border-slate-100 px-4 pb-4 pt-3"
-                    >
-                        <p v-if="item.status === 'error'" class="text-sm text-red-700">
-                            {{ itemMessage(item) }}
-                        </p>
-                        <p v-else-if="item.status === 'available'" class="text-sm text-sky-700 mb-3">
-                            {{ t('bulk.available') }}
-                        </p>
-                        <WhoisResultCard
-                            v-if="item.status !== 'error'"
-                            :data="item.data"
-                            :format="response.format"
-                            compact
-                        />
-                    </div>
-                </div>
-            </div>
+        <div v-if="loading" class="mt-6 space-y-2">
+            <div v-for="n in Math.min(domains.length, 5)" :key="n" class="skeleton h-12" :style="{ animationDelay: `${n * 80}ms` }" />
         </div>
+
+        <section v-if="response" class="mt-8">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="inline-flex flex-wrap gap-1 rounded-2xl bg-fill p-1" role="group">
+                    <button
+                        v-for="key in ['all', 'registered', 'available', 'unknown', 'error']"
+                        v-show="key === 'all' || stats[key] > 0"
+                        :key="key"
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-semibold transition-all duration-200 border"
+                        :class="filter === key ? 'bg-white text-ink shadow-[0_2px_0_var(--color-line-strong)] border-line-strong' : 'text-muted hover:text-ink border-transparent'"
+                        @click="filter = key"
+                    >
+                        {{ key === 'all' ? t('bulk.filterAll') : statusLabelForItem(key, t) }}
+                        <span class="pill !px-1.5 !py-0 !text-[11px]" :class="key === 'all' ? 'bg-ink text-white' : statusTone[key]">{{ stats[key] }}</span>
+                    </button>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" class="key key-sm" @click="expanded.size ? collapseAll() : expandAll()">
+                        <AppIcon name="chevronDown" :size="14" class="transition-transform duration-300" :class="{ 'rotate-180': expanded.size }" />
+                        {{ expanded.size ? t('bulk.collapseAll') : t('bulk.expandAll') }}
+                    </button>
+                    <button type="button" class="key key-sm" @click="downloadBulkResultsCsv(response.results, t)"><AppIcon name="download" :size="14" />{{ t('bulk.downloadCsv') }}</button>
+                    <button type="button" class="key key-sm" @click="downloadJson(response, `whois-bulk-${new Date().toISOString().slice(0, 10)}.json`)"><AppIcon name="download" :size="14" />JSON</button>
+                </div>
+            </div>
+
+            <div class="mt-4 overflow-hidden rounded-2xl border border-line">
+                <div class="hidden sm:grid grid-cols-[2rem_minmax(0,1.3fr)_8rem_minmax(0,1fr)_8rem] gap-4 bg-surface px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-subtle">
+                    <span />
+                    <span>{{ t('bulk.columns.domain') }}</span>
+                    <span>{{ t('bulk.columns.status') }}</span>
+                    <span>{{ t('bulk.columns.registrar') }}</span>
+                    <span class="text-end">{{ t('bulk.columns.expires') }}</span>
+                </div>
+
+                <ul class="divide-y divide-line">
+                    <li
+                        v-for="(item, i) in visible"
+                        :key="item.domain"
+                        class="animate-rise"
+                        :style="{ animationDelay: `${Math.min(i, 12) * 40}ms` }"
+                    >
+                        <button
+                            type="button"
+                            class="group w-full grid grid-cols-[2rem_minmax(0,1fr)_auto] sm:grid-cols-[2rem_minmax(0,1.3fr)_8rem_minmax(0,1fr)_8rem] items-center gap-x-4 gap-y-1 px-4 py-3 text-start hover:bg-surface transition-colors"
+                            :aria-expanded="expanded.has(item.domain)"
+                            @click="toggle(item.domain)"
+                        >
+                            <span class="icon-chip !h-7 !w-7 bg-fill text-muted group-hover:text-ink transition-all">
+                                <AppIcon name="chevronRight" :size="15" :stroke="2.25" class="transition-transform duration-300" :class="{ 'rotate-90': expanded.has(item.domain) }" />
+                            </span>
+                            <span class="font-semibold truncate" dir="ltr">{{ item.domain }}</span>
+                            <span><span class="pill" :class="statusTone[item.status]">{{ statusLabelForItem(item.status, t) }}</span></span>
+                            <span class="col-start-2 sm:col-start-auto text-sm text-muted truncate">
+                                {{ item.status === 'error' ? resolveCode(item.code) : (item.data?.registrar ?? '—') }}
+                            </span>
+                            <span class="hidden sm:block text-sm font-semibold text-end" :class="expiryTone(item)">
+                                {{ item.data?.expires_at ? formatDate(item.data.expires_at, locale) : '—' }}
+                            </span>
+                        </button>
+
+                        <div class="disclosure" :class="{ open: expanded.has(item.domain) }">
+                            <div>
+                                <div class="px-4 sm:ps-16 pb-5 pt-1">
+                                    <p v-if="item.status === 'error'" class="text-bad-text">{{ resolveCode(item.code) }}</p>
+                                    <template v-else>
+                                        <WhoisResultCard :data="item.data" :format="response.format" />
+                                        <RouterLink
+                                            :to="{ name: 'lookup', params: { locale, domain: item.domain } }"
+                                            class="key key-sm mt-4"
+                                        >
+                                            {{ item.domain }} <AppIcon name="arrowRight" :size="14" />
+                                        </RouterLink>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+                    </li>
+                </ul>
+            </div>
+        </section>
     </div>
 </template>

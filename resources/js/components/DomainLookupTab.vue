@@ -1,21 +1,27 @@
 <script setup>
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { lookupDomain, normalizeDomainInput } from '../api/whois';
-import WhoisResultCard from './WhoisResultCard.vue';
+import RecordSheet from './RecordSheet.vue';
+import AppIcon from './AppIcon.vue';
 import { useI18n } from '../i18n';
 import { useToast } from '../composables/useToast';
 import { useApiError } from '../composables/useApiError';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const toast = useToast();
 const { resolve } = useApiError();
+const route = useRoute();
+const router = useRouter();
 
 const domain = ref('');
-const format = ref('summary');
 const loading = ref(false);
+const refreshing = ref(false);
 const result = ref(null);
+const error = ref(null);
 const historyKey = 'whois-lookup-history';
 const history = ref(loadHistory());
+const examples = ['github.com', 'nic.dev', 'turkiye.gov.tr', 'example.ai'];
 
 function loadHistory() {
     try {
@@ -26,11 +32,11 @@ function loadHistory() {
     }
 }
 
-function saveToHistory(value) {
+function saveToHistory(value, status) {
     history.value = [
-        { domain: value, lookedUpAt: new Date().toISOString() },
+        { domain: value, status, lookedUpAt: new Date().toISOString() },
         ...history.value.filter((item) => item.domain !== value),
-    ].slice(0, 10);
+    ].slice(0, 12);
     localStorage.setItem(historyKey, JSON.stringify(history.value));
 }
 
@@ -39,99 +45,167 @@ function clearHistory() {
     localStorage.removeItem(historyKey);
 }
 
-function lookupAgain(value) {
-    domain.value = value;
-    submit();
-}
+function go(value) {
+    const normalized = normalizeDomainInput(value);
 
-async function submit() {
-    const value = normalizeDomainInput(domain.value);
-    if (! value) {
+    if (! normalized) {
         return;
     }
 
+    domain.value = normalized;
+
+    if (route.name === 'lookup' && route.params.domain === normalized) {
+        run(normalized);
+        return;
+    }
+
+    router.push({ name: 'lookup', params: { locale: locale.value, domain: normalized } });
+}
+
+async function run(value, { refresh = false } = {}) {
     domain.value = value;
-    loading.value = true;
-    result.value = null;
+    error.value = null;
+
+    if (refresh) {
+        refreshing.value = true;
+    } else {
+        loading.value = true;
+        result.value = null;
+    }
 
     try {
-        const response = await lookupDomain(value, 'full');
+        const response = await lookupDomain(value, 'full', { refresh });
         result.value = response.data;
-        saveToHistory(value);
+        saveToHistory(value, response.data.registration_status);
     } catch (err) {
-        toast.error(resolve(err));
+        const message = resolve(err);
+
+        if (refresh) {
+            toast.error(message);
+        } else {
+            error.value = { message, code: err?.code ?? null, domain: value };
+        }
     } finally {
         loading.value = false;
+        refreshing.value = false;
     }
 }
+
+watch(() => route.params.domain, (value) => {
+    if (route.name === 'lookup' && value) {
+        run(normalizeDomainInput(value));
+    } else if (route.name === 'home') {
+        result.value = null;
+        error.value = null;
+    }
+}, { immediate: true });
+
+const dot = { registered: 'bg-ok', available: 'bg-action', unknown: 'bg-warn' };
 </script>
 
 <template>
-    <div class="space-y-6">
-        <form class="space-y-4" @submit.prevent="submit">
-            <div>
-                <label for="domain" class="block text-sm font-medium text-slate-700 mb-1.5">{{ t('domain.label') }}</label>
-                <div class="flex flex-col sm:flex-row gap-3">
-                    <input
-                        id="domain"
-                        v-model="domain"
-                        type="text"
-                        :placeholder="t('domain.placeholder')"
-                        class="flex-1 rounded-lg border border-slate-300 px-4 py-3 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 outline-none transition"
-                        autocomplete="off"
-                        spellcheck="false"
-                        dir="ltr"
-                    />
-                    <button
-                        type="submit"
-                        class="rounded-lg bg-sky-600 px-6 py-3 font-semibold text-white hover:bg-sky-700 disabled:opacity-60 disabled:cursor-not-allowed transition-colors shrink-0"
-                        :disabled="loading || !domain.trim()"
-                    >
-                        {{ loading ? t('domain.loading') : t('domain.submit') }}
-                    </button>
-                </div>
+    <div>
+        <form class="flex flex-col sm:flex-row gap-3" @submit.prevent="go(domain)">
+            <label for="domain" class="sr-only">{{ t('domain.label') }}</label>
+            <div class="relative flex-1">
+                <AppIcon name="globe" :size="22" class="pointer-events-none absolute start-4 top-1/2 -translate-y-1/2 text-subtle" />
+                <input
+                    id="domain"
+                    v-model="domain"
+                    type="text"
+                    inputmode="url"
+                    :placeholder="t('domain.placeholder')"
+                    class="field h-14 ps-12 pe-4 text-lg font-medium"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    dir="ltr"
+                />
             </div>
-
-            <div class="flex items-center gap-4 text-sm">
-                <span class="text-slate-600 font-medium">{{ t('domain.format') }}:</span>
-                <label class="inline-flex items-center gap-2 cursor-pointer">
-                    <input v-model="format" type="radio" value="summary" class="text-sky-600 focus:ring-sky-500" />
-                    <span>{{ t('domain.summary') }}</span>
-                </label>
-                <label class="inline-flex items-center gap-2 cursor-pointer">
-                    <input v-model="format" type="radio" value="full" class="text-sky-600 focus:ring-sky-500" />
-                    <span>{{ t('domain.full') }}</span>
-                </label>
-            </div>
+            <button type="submit" class="key-dark justify-between sm:justify-start" :disabled="loading || ! domain.trim()">
+                <span>{{ loading ? t('domain.loading') : t('domain.submit') }}</span>
+                <span class="chip">
+                    <AppIcon :name="loading ? 'refresh' : 'arrowRight'" :size="20" :stroke="2.25" :class="{ 'animate-spin-slow': loading }" />
+                </span>
+            </button>
         </form>
 
-        <WhoisResultCard v-if="result" :data="result" :format="format" />
-
-        <section v-if="history.length" class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
-            <div class="mb-3 flex items-center justify-between gap-4">
-                <div>
-                    <h2 class="font-semibold text-slate-900">{{ t('history.title') }}</h2>
-                    <p class="mt-0.5 text-xs text-slate-500">{{ t('history.description') }}</p>
-                </div>
-                <button type="button" class="text-xs font-medium text-slate-500 hover:text-red-600 transition-colors" @click="clearHistory">
-                    {{ t('history.clear') }}
-                </button>
-            </div>
-            <div class="flex flex-wrap gap-2">
-                <button
-                    v-for="item in history"
-                    :key="item.domain"
-                    type="button"
-                    class="group inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm hover:border-sky-300 hover:text-sky-700 transition-colors"
-                    :title="t('history.lookupAgain')"
-                    @click="lookupAgain(item.domain)"
+        <div class="mt-4 flex flex-wrap items-center gap-2">
+            <template v-if="history.length">
+                <span class="inline-flex items-center gap-1.5 text-sm text-subtle me-1">
+                    <AppIcon name="history" :size="15" />{{ t('history.title') }}
+                </span>
+                <TransitionGroup
+                    enter-active-class="animate-pop"
+                    move-class="transition-transform duration-300"
                 >
-                    <svg class="h-3.5 w-3.5 text-slate-400 group-hover:text-sky-500" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                        <path d="M3.5 10a6.5 6.5 0 1 0 2-4.7M3.5 3.5v4h4" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                    <span dir="ltr">{{ item.domain }}</span>
+                    <button
+                        v-for="item in history.slice(0, 6)"
+                        :key="item.domain"
+                        type="button"
+                        class="key key-sm"
+                        :title="t('history.lookupAgain')"
+                        @click="go(item.domain)"
+                    >
+                        <span class="h-2 w-2 rounded-full" :class="dot[item.status] ?? 'bg-faint'" aria-hidden="true" />
+                        <span dir="ltr">{{ item.domain }}</span>
+                    </button>
+                </TransitionGroup>
+                <button type="button" class="ms-auto inline-flex items-center gap-1 text-sm text-subtle hover:text-bad-text transition-colors" :title="t('history.description')" @click="clearHistory">
+                    <AppIcon name="trash" :size="14" />{{ t('history.clear') }}
+                </button>
+            </template>
+            <template v-else>
+                <span class="text-sm text-subtle me-1">{{ t('hero.tryLabel') }}</span>
+                <button v-for="example in examples" :key="example" type="button" class="key key-sm" dir="ltr" @click="go(example)">
+                    {{ example }}
+                </button>
+            </template>
+        </div>
+
+        <div v-if="loading" class="mt-6 rounded-2xl border border-line bg-surface p-5" aria-live="polite">
+            <div class="flex items-center gap-3">
+                <span class="icon-chip bg-white border border-line-strong text-action">
+                    <AppIcon name="refresh" :size="18" :stroke="2" class="animate-spin-slow" />
+                </span>
+                <div>
+                    <p class="font-display text-xl font-bold" dir="ltr">{{ domain }}</p>
+                    <p class="text-sm text-muted">{{ t('domain.loading') }}</p>
+                </div>
+            </div>
+            <div class="mt-5 grid gap-3 sm:grid-cols-3">
+                <div v-for="n in 3" :key="n" class="rounded-xl bg-white border border-line p-4 space-y-2.5">
+                    <div class="skeleton h-3 w-1/3" />
+                    <div class="skeleton h-5 w-2/3" />
+                </div>
+            </div>
+        </div>
+
+        <div v-else-if="error" class="mt-6 flex items-start gap-4 rounded-2xl border border-line bg-bad-tint/60 p-5 animate-rise" role="alert">
+            <span class="icon-chip !h-11 !w-11 bg-white border border-line-strong text-bad-text animate-pop">
+                <AppIcon name="alert" :size="20" :stroke="2" />
+            </span>
+            <div class="flex-1">
+                <p class="font-display text-xl font-bold" dir="ltr">{{ error.domain }}</p>
+                <p class="mt-1 text-ink-2">{{ error.message }}</p>
+                <button
+                    v-if="! ['invalid_domain', 'unsupported_tld'].includes(error.code)"
+                    type="button"
+                    class="key key-sm mt-4"
+                    @click="run(error.domain)"
+                >
+                    <AppIcon name="refresh" :size="15" />{{ t('result.refresh') }}
                 </button>
             </div>
-        </section>
+        </div>
+
+        <RecordSheet
+            v-else-if="result"
+            :data="result"
+            :refreshing="refreshing"
+            class="mt-6"
+            @refresh="run(result.domain, { refresh: true })"
+            @lookup="go"
+        />
     </div>
 </template>

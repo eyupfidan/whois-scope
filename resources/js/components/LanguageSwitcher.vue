@@ -1,4 +1,5 @@
 <script setup>
+import AppIcon from './AppIcon.vue';
 import { useI18n } from '../i18n';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -8,24 +9,22 @@ const router = useRouter();
 
 function changeLocale(code) {
     setLocale(code);
-    router.push({ name: route.name === 'docs' ? 'docs' : 'home', params: { locale: code } });
+    router.push({ name: route.name ?? 'home', params: { ...route.params, locale: code } });
 }
 </script>
 
 <template>
-    <div class="relative">
+    <label class="key key-sm relative !pe-7 cursor-pointer">
+        <AppIcon name="globe" :size="15" class="text-muted" />
+        <span class="sr-only">{{ t('nav.language') }}</span>
         <select
             :value="locale"
-            class="appearance-none rounded-lg border border-slate-200 bg-slate-50 pl-3 pr-8 py-1.5 text-xs font-medium text-slate-700 cursor-pointer hover:border-sky-300 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 outline-none transition"
-            :aria-label="t('nav.language')"
+            class="absolute inset-0 cursor-pointer opacity-0"
             @change="changeLocale($event.target.value)"
         >
-            <option v-for="item in locales" :key="item.code" :value="item.code">
-                {{ item.label }}
-            </option>
+            <option v-for="item in locales" :key="item.code" :value="item.code">{{ item.label }}</option>
         </select>
-        <svg class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.94a.75.75 0 111.08 1.04l-4.24 4.5a.75.75 0 01-1.08 0l-4.24-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
-        </svg>
-    </div>
+        <span class="text-[13px] font-semibold uppercase">{{ locale }}</span>
+        <AppIcon name="chevronDown" :size="14" class="absolute end-2 text-subtle" />
+    </label>
 </template>

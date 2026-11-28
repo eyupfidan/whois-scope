@@ -1,4 +1,4 @@
-const API_BASE = '/api/v1/whois';
+const API_BASE = '/api/v1';
 
 export class ApiError extends Error {
     constructor(message, status, code = null) {
@@ -51,15 +51,23 @@ async function request(url, options = {}) {
     return data;
 }
 
-export function lookupDomain(domain, format = 'summary') {
+export function lookupDomain(domain, format = 'summary', { refresh = false } = {}) {
     domain = normalizeDomainInput(domain);
     const params = new URLSearchParams({ format });
 
-    return request(`${API_BASE}/${encodeURIComponent(domain)}?${params}`);
+    if (refresh) {
+        params.set('refresh', '1');
+    }
+
+    return request(`${API_BASE}/whois/${encodeURIComponent(domain)}?${params}`);
+}
+
+export function lookupDns(domain) {
+    return request(`${API_BASE}/dns/${encodeURIComponent(normalizeDomainInput(domain))}`);
 }
 
 export function bulkLookup(domains, format = 'summary') {
-    return request(`${API_BASE}/bulk`, {
+    return request(`${API_BASE}/whois/bulk`, {
         method: 'POST',
         body: JSON.stringify({ domains, format }),
     });
