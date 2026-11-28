@@ -28,6 +28,8 @@ ARG WWWGROUP=1000
 ARG WWWUSER=1000
 # SQLite is built in. Space-separated PDO drivers to compile, e.g. "pdo_pgsql" or "pdo_mysql"; empty for SQLite only.
 ARG PHP_DB_EXTENSIONS="pdo_pgsql"
+# Not built into the official image since 8.6.0, so compile them ourselves.
+ARG PHP_EXTRA_EXTENSIONS="mbstring"
 
 ENV APP_ENV=production \
     APP_DEBUG=false \
@@ -42,14 +44,22 @@ RUN apk add --no-cache nginx supervisor \
     && usermod -o -u "${WWWUSER}" -g www-data www-data \
     && apk del .user-deps
 
-RUN if [ -n "${PHP_DB_EXTENSIONS}" ]; then \
-        apk add --no-cache --virtual .db-build-deps ${PHPIZE_DEPS} postgresql-dev \
-        && docker-php-ext-install -j"$(nproc)" ${PHP_DB_EXTENSIONS} \
-        && apk add --no-cache libpq \
-        && apk del .db-build-deps; \
-    fi \
-    # Everything the app needs is built into the official image; fail early if that changes.
-    && php -r 'foreach (["Zend OPcache","mbstring","pdo_sqlite","ctype","curl","dom","fileinfo","iconv","openssl","tokenizer"] as $e) { if (!extension_loaded($e)) { fwrite(STDERR, "missing extension: $e\n"); exit(1); } }'
+# Build deps are removed afterwards; only the shared libraries the extensions link against stay.
+# mbstring needs oniguruma (mb_ereg_*), pdo_pgsql needs libpq.
+RUN set -eux; \
+    extensions="${PHP_EXTRA_EXTENSIONS} ${PHP_DB_EXTENSIONS}"; \
+    build_deps=""; \
+    runtime_deps=""; \
+    case " ${extensions} " in *" mbstring "*) build_deps="$build_deps oniguruma-dev"; runtime_deps="$runtime_deps oniguruma";; esac; \
+    case " ${extensions} " in *" pdo_pgsql "*|*" pgsql "*) build_deps="$build_deps postgresql-dev"; runtime_deps="$runtime_deps libpq";; esac; \
+    if [ -n "$(echo ${extensions})" ]; then \
+        apk add --no-cache --virtual .ext-build-deps ${PHPIZE_DEPS} $build_deps; \
+        docker-php-ext-install -j"$(nproc)" ${extensions}; \
+        if [ -n "$runtime_deps" ]; then apk add --no-cache $runtime_deps; fi; \
+        apk del .ext-build-deps; \
+    fi; \
+    # Fail the build early if an extension the app needs is missing.
+    php -r 'foreach (["Zend OPcache","mbstring","pdo_sqlite","ctype","curl","dom","fileinfo","iconv","openssl","tokenizer"] as $e) { if (!extension_loaded($e)) { fwrite(STDERR, "missing extension: $e\n"); exit(1); } }'
 
 COPY --chown=www-data:www-data . .
 COPY --from=vendor --chown=www-data:www-data /app/vendor ./vendor
